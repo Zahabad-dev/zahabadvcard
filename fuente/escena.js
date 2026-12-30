@@ -6,7 +6,6 @@ import {
     MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PMREMGenerator, PointLight, Scene, Shape,
     Sprite, SpriteMaterial, SRGBColorSpace, Vector3, WebGLRenderer
 } from 'three';
-import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { PIEZAS, CUADRO } from './logo.js';
 
@@ -21,7 +20,7 @@ const frena = (t) => 1 - Math.pow(1 - t, 4);
 function estudio(renderer) {
     // Cuarto negro con luces largas: es lo que se refleja en el metal
     const s = new Scene();
-    s.add(new Mesh(new BoxGeometry(20, 20, 20), new MeshBasicMaterial({ color: 0x1c1c1c, side: BackSide })));
+    s.add(new Mesh(new BoxGeometry(20, 20, 20), new MeshBasicMaterial({ color: 0x646464, side: BackSide })));
     const luz = (x, y, z, w, h, fuerza, color = 0xffffff) => {
         const m = new Mesh(new BoxGeometry(w, h, 0.1), new MeshBasicMaterial({ color: new Color(color).multiplyScalar(fuerza) }));
         m.position.set(x, y, z);
@@ -32,15 +31,55 @@ function estudio(renderer) {
     luz(-8, 1, 4, 2.2, 11, 7);
     luz(8, 2, 2, 1.4, 12, 10);
     // De frente: franjas en diagonal, para que las caras planas también brillen
-    luz(-1, 2.6, 9, 13, 2.6, 1.5);
-    luz(1, 0.2, 9.4, 12, 1.1, 0.75);
-    luz(3.4, -2.6, 9, 6, 0.5, 2.2);
+    luz(-1, 2.8, 9, 13, 2.6, 1.25);
+    luz(1, 0.2, 9.4, 12, 1.4, 0.7);
+    luz(3.4, -2.8, 9, 7, 0.9, 1.1);
     luz(0, -8, 2, 9, 2.5, 5, CORAL);
     luz(2, 0, -9, 14, 3, 3);
     const p = new PMREMGenerator(renderer);
-    const t = p.fromScene(s, 0.015).texture;
+    const t = p.fromScene(s, 0.09).texture;
     p.dispose();
     return t;
+}
+
+// Caras planas con su normal pura y cantos suaves. Si se promedian juntas (toCreasedNormals),
+// la luz se parte en triángulos sobre las caras grandes.
+// La cara se ilumina como si fuera apenas abombada: la normal cambia parejo con la posición, así el
+// brillo corre en degradado por las cuatro piezas y nunca se nota la malla.
+const COMBA = 0.26;
+function normalesLimpias(geo, angulo = 0.75) {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    const p = g.attributes.position, n = g.attributes.normal, limite = Math.cos(angulo);
+    const a = new Vector3(), b = new Vector3(), c = new Vector3();
+    const caras = [], porPunto = new Map();
+    const clave = (i) => [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1e4)).join();
+    for (let i = 0; i < p.count; i += 3) {
+        a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+        const v = b.sub(a).cross(c.sub(a)).clone();
+        const cara = { v, u: v.clone().normalize() };
+        cara.plana = Math.abs(cara.u.z) > 0.999;
+        caras.push(cara);
+        for (let k = 0; k < 3; k++) {
+            const q = clave(i + k);
+            if (!porPunto.has(q)) porPunto.set(q, []);
+            porPunto.get(q).push(cara);
+        }
+    }
+    const abombada = (i, z) => a.set(p.getX(i) * COMBA, p.getY(i) * COMBA, 1).multiplyScalar(Math.sign(z));
+    for (let i = 0; i < p.count; i++) {
+        const cara = caras[(i / 3) | 0];
+        a.set(0, 0, 0);
+        if (cara.plana) abombada(i, cara.u.z).normalize();
+        else {
+            const vecinas = porPunto.get(clave(i)).filter((o) => o.u.dot(cara.u) > limite);
+            const plana = vecinas.find((o) => o.plana);
+            if (plana) abombada(i, plana.u.z); // el canto nace con la misma luz que la cara: sin escalón
+            else vecinas.forEach((o) => a.add(o.v));
+            a.normalize();
+        }
+        n.setXYZ(i, a.x, a.y, a.z);
+    }
+    return g;
 }
 
 function resplandor() {
@@ -70,14 +109,14 @@ function iniciar() {
 
     const logo = new Group();
     escena.add(logo);
-    const metal = new MeshStandardMaterial({ color: 0xf4f4f4, metalness: 1, roughness: 0.13 });
+    const metal = new MeshStandardMaterial({ color: 0xf4f4f4, metalness: 1, roughness: 0.22 });
 
     // Cada pieza gira y vuela sobre su propio centro
     const piezas = PIEZAS.map((pts, i) => {
         const g0 = new ExtrudeGeometry(new Shape(pts.map(([x, y]) => ({ x, y }))), {
-            depth: 0.26, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.022, bevelOffset: -0.022, bevelSegments: 4, curveSegments: 1
+            depth: 0.26, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.022, bevelOffset: -0.022, bevelSegments: 6, curveSegments: 1
         });
-        const g = toCreasedNormals(g0, 0.6);
+        const g = normalesLimpias(g0);
         g.computeBoundingBox();
         const c = g.boundingBox.getCenter(new Vector3());
         g.translate(-c.x, -c.y, -c.z);
@@ -103,7 +142,7 @@ function iniciar() {
     cx = (Math.min(...xs) + Math.max(...xs)) / 2; cy = (Math.min(...ys) + Math.max(...ys)) / 2;
     const l = Math.sqrt(Math.abs(area)) * 0.94;
     const cubo = new Mesh(new RoundedBoxGeometry(l, l, l, 3, l * 0.07), new MeshStandardMaterial({
-        color: CORAL, emissive: CORAL, emissiveIntensity: 0.42, roughness: 0.4, metalness: 0, envMapIntensity: 0.55
+        color: CORAL, emissive: CORAL, emissiveIntensity: 0.42, roughness: 0.4, metalness: 0, envMapIntensity: 0.22
     }));
     const eje = new Group();
     eje.rotation.z = 0.585; // la inclinación que tiene en el logo

@@ -1,9 +1,9 @@
-const CACHE_NAME = 'codeva-zahabad-card-v8';
+const CACHE_NAME = 'codeva-zahabad-card-v9';
 const ASSETS = [
     '/',
-    '/styles.css?v=8',
-    '/script.js?v=8',
-    '/escena.js?v=8',
+    '/styles.css?v=9',
+    '/script.js?v=9',
+    '/escena.js?v=9',
     '/fonts/anton.woff2',
     '/fonts/inter-medium.woff2',
     '/fonts/inter-bold.woff2',
