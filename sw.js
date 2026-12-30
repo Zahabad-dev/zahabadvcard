@@ -1,8 +1,15 @@
-const CACHE_NAME = 'codeva-zahabad-card-v6';
+const CACHE_NAME = 'codeva-zahabad-card-v8';
 const ASSETS = [
     '/',
-    '/styles.css?v=6',
-    '/script.js?v=6',
+    '/styles.css?v=8',
+    '/script.js?v=8',
+    '/escena.js?v=8',
+    '/fonts/anton.woff2',
+    '/fonts/inter-medium.woff2',
+    '/fonts/inter-bold.woff2',
+    '/qr/tarjeta.svg',
+    '/qr/sitio.svg',
+    '/qr/portafolio.svg',
     '/logo-codeva.png',
     '/icon-192.png',
     '/icon-512.png',
@@ -32,6 +39,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
     const req = event.request;
     if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+
+    if (/\.mp4$/.test(new URL(req.url).pathname)) return; // los videos van por partes (206) y no se guardan
 
     event.respondWith(
         fetch(req).then((res) => {

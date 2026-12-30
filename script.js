@@ -53,8 +53,8 @@ const sfx = (() => {
             return enabled;
         },
         tick()    { tone({ freq: 1400, to: 1000, dur: 0.045, type: 'triangle', vol: 0.025 }); },
-        flip()    { tone({ freq: 260, to: 620, dur: 0.22, type: 'sine', vol: 0.03 }); },
         open()    { tone({ freq: 520, to: 780, dur: 0.12, vol: 0.03 }); },
+        burst()   { tone({ freq: 170, to: 60, dur: 0.3, type: 'triangle', vol: 0.09 }); tone({ freq: 900, to: 1500, dur: 0.12, vol: 0.02, delay: 0.55 }); },
         close()   { tone({ freq: 700, to: 420, dur: 0.1, vol: 0.025 }); },
         success() {
             tone({ freq: 660, dur: 0.1, vol: 0.03 });
@@ -75,43 +75,16 @@ function showNotification(message, kind) {
     toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
 }
 
-// ---------- Volteo de la tarjeta ----------
-const card = $('card');
-const faceFront = $('face-front');
-const faceBack = $('face-back');
-const flipBtn = $('btn-flip');
-
-function setFlipped(flipped) {
-    card.classList.toggle('flipped', flipped);
-    faceFront.inert = flipped;
-    faceBack.inert = !flipped;
-    flipBtn.setAttribute('aria-expanded', String(flipped));
-    sfx.flip();
-    (flipped ? $('btn-back') : flipBtn).focus({ preventScroll: true });
-}
-flipBtn.addEventListener('click', () => setFlipped(true));
-$('btn-back').addEventListener('click', () => setFlipped(false));
-
-// ---------- Foco de luz que sigue el puntero ----------
-document.querySelectorAll('.face').forEach((face) => {
-    face.addEventListener('pointermove', (e) => {
-        const r = face.getBoundingClientRect();
-        face.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-        face.style.setProperty('--my', (e.clientY - r.top) + 'px');
-    });
-});
-
 // ---------- Sonido: botón y ticks ----------
 const soundBtn = $('sound-btn');
 function paintSound() {
     soundBtn.setAttribute('aria-pressed', String(sfx.enabled));
     soundBtn.setAttribute('aria-label', sfx.enabled ? 'Sonido activado' : 'Sonido desactivado');
-    soundBtn.firstElementChild.className = sfx.enabled ? 'fas fa-volume-high' : 'fas fa-volume-xmark';
 }
 paintSound();
 soundBtn.addEventListener('click', () => { sfx.toggle(); paintSound(); });
 document.addEventListener('click', (e) => {
-    const el = e.target.closest('[data-sfx="tick"], .btn:not(.primary), .tab');
+    const el = e.target.closest('[data-sfx="tick"], .pestanas button');
     if (el) sfx.tick();
 });
 
@@ -168,66 +141,71 @@ function shareCard() {
 $('btn-save').addEventListener('click', saveContact);
 $('btn-share').addEventListener('click', shareCard);
 
-// ---------- Modal QR ----------
+// ---------- Hoja del QR (códigos fijos en /qr: funcionan sin internet) ----------
 const qrModes = {
-    card: { url: CARD_URL, title: 'Escanea para guardar mi contacto' },
-    web: { url: WEBSITE_URL, title: 'Escanea para visitar mi sitio web' }
+    card: { img: 'qr/tarjeta.svg', title: 'Guarda mi contacto', alt: 'Código QR de mi tarjeta' },
+    web: { img: 'qr/sitio.svg', title: 'Visita mi sitio web', alt: 'Código QR de mi sitio web' },
+    portfolio: { img: 'qr/portafolio.svg', title: 'Mira mi portafolio', alt: 'Código QR de mi portafolio' }
 };
-let qrInstance = null;
-let currentQrMode = 'card';
+const qrModal = $('qr-modal');
 let lastFocus = null;
 
-function renderQr(mode) {
-    const qrCodeEl = $('qr-code');
-    qrCodeEl.replaceChildren();
-    if (typeof QRCode === 'undefined') {
-        showNotification('No se pudo generar el QR, revisa tu conexión', 'error');
-        return;
-    }
-    qrInstance = new QRCode(qrCodeEl, {
-        text: qrModes[mode].url,
-        width: 220,
-        height: 220,
-        colorDark: '#07080c',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.M
-    });
+function setQrMode(mode) {
+    for (const m of Object.keys(qrModes)) $('qr-tab-' + m).setAttribute('aria-selected', String(m === mode));
+    $('qr-img').src = qrModes[mode].img;
+    $('qr-img').alt = qrModes[mode].alt;
     $('qr-title').textContent = qrModes[mode].title;
 }
-
-function setQrMode(mode) {
-    if (mode === currentQrMode && qrInstance) return;
-    currentQrMode = mode;
-    for (const m of ['card', 'web']) {
-        const tab = $('qr-tab-' + m);
-        tab.classList.toggle('active', m === mode);
-        tab.setAttribute('aria-selected', String(m === mode));
-    }
-    renderQr(mode);
+function toggleBehind(off) {
+    for (const el of document.querySelectorAll('.tope, main, .muelle')) el.inert = off;
 }
-
 function showQrModal() {
     lastFocus = document.activeElement;
-    if (!qrInstance) renderQr(currentQrMode);
-    $('qr-modal').hidden = false;
+    qrModal.hidden = false;
+    toggleBehind(true);
     sfx.open();
-    $('qr-close').focus();
+    $('qr-close').focus({ preventScroll: true });
 }
-
 function hideQrModal() {
-    $('qr-modal').hidden = true;
+    qrModal.hidden = true;
+    toggleBehind(false);
     sfx.close();
     if (lastFocus) lastFocus.focus({ preventScroll: true });
 }
-
 $('btn-qr').addEventListener('click', showQrModal);
 $('qr-close').addEventListener('click', hideQrModal);
-$('qr-tab-card').addEventListener('click', () => setQrMode('card'));
-$('qr-tab-web').addEventListener('click', () => setQrMode('web'));
-$('qr-modal').addEventListener('click', (e) => { if (e.target.id === 'qr-modal') hideQrModal(); });
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('qr-modal').hidden) hideQrModal();
-});
+for (const m of Object.keys(qrModes)) $('qr-tab-' + m).addEventListener('click', () => setQrMode(m));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !qrModal.hidden) hideQrModal(); });
+
+// ---------- Nombre: se estira a lo alto según el espacio que haya ----------
+const nombre = document.querySelector('.nombre');
+let anchoPrevio = 0;
+function estirar() {
+    if (window.innerWidth === anchoPrevio) return; // la barra del navegador cambia el alto al hacer scroll
+    anchoPrevio = window.innerWidth;
+    const letra = parseFloat(getComputedStyle(nombre).fontSize) * 0.86;
+    const e = Math.min(2.5, Math.max(1, (window.innerHeight * 0.29) / letra));
+    nombre.style.setProperty('--estira', e.toFixed(3));
+}
+estirar();
+window.addEventListener('resize', estirar);
+
+// ---------- Entradas al hacer scroll y videos solo cuando se ven ----------
+if ('IntersectionObserver' in window) {
+    const quieto = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!quieto) {
+        document.documentElement.classList.add('anima');
+        const ver = new IntersectionObserver((es) => es.forEach((e) => {
+            if (e.isIntersecting) { e.target.classList.add('ya'); ver.unobserve(e.target); }
+        }), { threshold: 0.15 });
+        document.querySelectorAll('.sube').forEach((el) => ver.observe(el));
+
+        const videos = new IntersectionObserver((es) => es.forEach((e) => {
+            if (e.isIntersecting) e.target.play().catch(() => {}); else e.target.pause();
+        }), { threshold: 0.5 });
+        document.querySelectorAll('.carrete video').forEach((v) => videos.observe(v));
+    }
+}
 
 // ---------- NFC (Web NFC, solo Android Chrome sobre HTTPS) ----------
 const nfcBtn = $('nfc-btn');
@@ -287,6 +265,9 @@ async function shareViaNfc() {
     }
 }
 nfcBtn.addEventListener('click', shareViaNfc);
+
+// La escena 3D avisa cuando tocan el logo
+window.addEventListener('logo:toque', () => { sfx.burst(); if (navigator.vibrate) navigator.vibrate(14); });
 
 // ---------- Service Worker (PWA) ----------
 if ('serviceWorker' in navigator) {
